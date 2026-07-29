@@ -1,0 +1,2 @@
+/* Template CSS: `<link rel="stylesheet">` in `app/layout.jsx` (blocking — avoids FOUC). */
+/* Bundled app CSS: imports in `layout.jsx` (npm-packages, font, globals, classic-signin). */
