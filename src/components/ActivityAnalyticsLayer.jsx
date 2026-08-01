@@ -8,23 +8,22 @@ import useAppList from "@/hook/useAppList";
 import { useApp } from "@/context/AppContext";
 import moment from "moment";
 import { getActivityCountForPlatform, sumActivityCount } from "@/lib/activityCounts";
+import {
+  ACTIVITY_TYPE_OPTIONS,
+  getAllowedActivityTypesForApp,
+  filterActivityTypeConfig,
+} from "@/lib/activityTypes";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
-const ACTIVITY_TYPE_CONFIG = [
-  { key: "userLogin", label: "Logins", icon: "mdi:login", color: "#3B82F6" },
-  { key: "userRegister", label: "Registrations", icon: "mdi:account-plus", color: "#10B981" },
-  { key: "imageCreated", label: "Images Created", icon: "mdi:image-plus", color: "#8B5CF6" },
-  { key: "promptImageCreated", label: "Prompt Images", icon: "mdi:image-edit-outline", color: "#7C3AED" },
-  { key: "promptCreated", label: "Prompts Created", icon: "mdi:text-box-edit-outline", color: "#6366F1" },
-  { key: "videoCreated", label: "Videos Created", icon: "mdi:video-plus-outline", color: "#0EA5E9" },
-  { key: "planPurchased", label: "Plans Purchased", icon: "mdi:cart-check", color: "#F59E0B" },
-  { key: "planRenewed", label: "Plans Renewed", icon: "mdi:refresh", color: "#EC4899" },
-  { key: "earnCredit", label: "Earn credits", icon: "mdi:wallet-giftcard", color: "#14B8A6" },
-];
+const ACTIVITY_TYPE_CONFIG = ACTIVITY_TYPE_OPTIONS.map((o) => ({
+  key: o.key,
+  label: o.label,
+  icon: o.icon,
+  color: o.color,
+}));
 const TOTAL_LINE_KEY = "total";
 const TOTAL_LINE_COLOR = "#6366f1";
-const ALL_LINE_KEYS = [TOTAL_LINE_KEY, ...ACTIVITY_TYPE_CONFIG.map((c) => c.key)];
 
 const LAST_N_DAYS_OPTIONS = [7, 14, 30];
 const PLATFORM_OPTIONS = [
@@ -99,19 +98,41 @@ const ActivityAnalyticsLayer = () => {
     setPackageName((prev) => (appPkg !== prev ? appPkg : prev));
   }, [selectedApp?.packageName]);
 
-  const activityKeys = useMemo(() => ACTIVITY_TYPE_CONFIG.map((c) => c.key), []);
+  const scopedApp = useMemo(() => {
+    if (!packageName) return selectedApp || null;
+    return allApps.find((a) => a.packageName === packageName) || selectedApp || null;
+  }, [allApps, packageName, selectedApp]);
+
+  const visibleTypeConfig = useMemo(() => {
+    const allowed = getAllowedActivityTypesForApp(scopedApp);
+    return filterActivityTypeConfig(ACTIVITY_TYPE_CONFIG, allowed);
+  }, [scopedApp]);
+
+  const lineKeys = useMemo(
+    () => [TOTAL_LINE_KEY, ...visibleTypeConfig.map((c) => c.key)],
+    [visibleTypeConfig]
+  );
+
+  const activityKeys = useMemo(() => visibleTypeConfig.map((c) => c.key), [visibleTypeConfig]);
+
+  useEffect(() => {
+    setSelectedLines((prev) => {
+      const next = prev.filter((k) => lineKeys.includes(k));
+      return next.length ? next : [TOTAL_LINE_KEY];
+    });
+  }, [lineKeys]);
 
   const totalsByType = useMemo(() => {
-    const t = ACTIVITY_TYPE_CONFIG.reduce((acc, c) => {
+    const t = visibleTypeConfig.reduce((acc, c) => {
       acc[c.key] = 0;
       return acc;
     }, {});
     (data.activityCounts || []).forEach((row) => {
       const ac = getActivityCountForPlatform(row, platformFilter);
-      ACTIVITY_TYPE_CONFIG.forEach((c) => (t[c.key] += ac[c.key] || 0));
+      visibleTypeConfig.forEach((c) => (t[c.key] += ac[c.key] || 0));
     });
     return t;
-  }, [data.activityCounts, platformFilter]);
+  }, [data.activityCounts, platformFilter, visibleTypeConfig]);
 
   const displayTotal = useMemo(
     () => (data.activityCounts || []).reduce((sum, row) => sum + sumActivityCount(getActivityCountForPlatform(row, platformFilter), activityKeys), 0),
@@ -122,7 +143,7 @@ const ActivityAnalyticsLayer = () => {
     const list = data.activityCounts || [];
     const byDate = {};
     const emptyRow = () =>
-      ACTIVITY_TYPE_CONFIG.reduce((acc, c) => {
+      visibleTypeConfig.reduce((acc, c) => {
         acc[c.key] = 0;
         return acc;
       }, {});
@@ -130,10 +151,10 @@ const ActivityAnalyticsLayer = () => {
       const d = row.date;
       if (!byDate[d]) byDate[d] = emptyRow();
       const ac = getActivityCountForPlatform(row, platformFilter);
-      ACTIVITY_TYPE_CONFIG.forEach((c) => (byDate[d][c.key] += ac[c.key] || 0));
+      visibleTypeConfig.forEach((c) => (byDate[d][c.key] += ac[c.key] || 0));
     });
     const dates = Object.keys(byDate).sort();
-    const typeSeries = ACTIVITY_TYPE_CONFIG.map((c) => ({
+    const typeSeries = visibleTypeConfig.map((c) => ({
       key: c.key,
       name: c.label,
       data: dates.map((d) => byDate[d][c.key] || 0),
@@ -141,7 +162,7 @@ const ActivityAnalyticsLayer = () => {
     }));
     const totalData = dates.map((d) => {
       let s = 0;
-      ACTIVITY_TYPE_CONFIG.forEach((c) => (s += byDate[d][c.key] || 0));
+      visibleTypeConfig.forEach((c) => (s += byDate[d][c.key] || 0));
       return s;
     });
     const allSeries = [
@@ -149,7 +170,7 @@ const ActivityAnalyticsLayer = () => {
       ...typeSeries,
     ];
     return { categories: dates, allSeries };
-  }, [data.activityCounts, platformFilter]);
+  }, [data.activityCounts, platformFilter, visibleTypeConfig]);
 
   const visibleSeries = useMemo(() => {
     if (!selectedLines.length) return [];
@@ -161,14 +182,14 @@ const ActivityAnalyticsLayer = () => {
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     );
   };
-  const selectAllLines = () => setSelectedLines([...ALL_LINE_KEYS]);
-  const isAllSelected = ALL_LINE_KEYS.length === selectedLines.length;
+  const selectAllLines = () => setSelectedLines([...lineKeys]);
+  const isAllSelected = lineKeys.length === selectedLines.length;
 
   const donutSeries = useMemo(
-    () => ACTIVITY_TYPE_CONFIG.map((c) => totalsByType[c.key]),
-    [totalsByType]
+    () => visibleTypeConfig.map((c) => totalsByType[c.key]),
+    [totalsByType, visibleTypeConfig]
   );
-  const donutLabels = useMemo(() => ACTIVITY_TYPE_CONFIG.map((c) => c.label), []);
+  const donutLabels = useMemo(() => visibleTypeConfig.map((c) => c.label), [visibleTypeConfig]);
 
   const lineChartOptions = useMemo(
     () => ({
@@ -282,7 +303,7 @@ const ActivityAnalyticsLayer = () => {
   const donutOptions = useMemo(
     () => ({
       chart: { type: "donut", height: 280 },
-      colors: ACTIVITY_TYPE_CONFIG.map((c) => c.color),
+      colors: visibleTypeConfig.map((c) => c.color),
       labels: donutLabels,
       legend: { position: "bottom", fontSize: "12px" },
       dataLabels: { enabled: true },
@@ -292,7 +313,7 @@ const ActivityAnalyticsLayer = () => {
         },
       },
     }),
-    [donutLabels, displayTotal]
+    [donutLabels, displayTotal, visibleTypeConfig]
   );
 
   if (loading && !data.activityCounts?.length) {
@@ -366,7 +387,7 @@ const ActivityAnalyticsLayer = () => {
               </div>
             </div>
           </div>
-          {ACTIVITY_TYPE_CONFIG.map((c) => (
+          {visibleTypeConfig.map((c) => (
             <div key={c.key} className="col-6 col-md-4 col-lg-2">
               <div className="card border shadow-sm h-100" style={{ borderRadius: "12px", borderColor: "#e2e8f0" }}>
                 <div className="card-body p-2 p-md-3">
@@ -470,7 +491,7 @@ const ActivityAnalyticsLayer = () => {
                 <div className="d-flex flex-wrap align-items-center gap-1 mb-3">
                   <button type="button" className={`btn btn-sm rounded-pill ${isAllSelected ? "btn-primary" : "btn-outline-secondary"}`} onClick={selectAllLines}>All</button>
                   {chartByDate.allSeries.map((s) => {
-                    const icon = s.key === TOTAL_LINE_KEY ? "mdi:chart-line" : ACTIVITY_TYPE_CONFIG.find((c) => c.key === s.key)?.icon;
+                    const icon = s.key === TOTAL_LINE_KEY ? "mdi:chart-line" : visibleTypeConfig.find((c) => c.key === s.key)?.icon;
                     return (
                       <button
                         key={s.key}
@@ -532,7 +553,7 @@ const ActivityAnalyticsLayer = () => {
                     <th className="fw-semibold">Date</th>
                     <th className="fw-semibold">Package</th>
                     <th className="fw-semibold">Platform</th>
-                    {ACTIVITY_TYPE_CONFIG.map((c) => (
+                    {visibleTypeConfig.map((c) => (
                       <th key={c.key} className="fw-semibold text-center">
                         <span className="d-inline-flex align-items-center gap-1">
                           <Icon icon={c.icon} style={{ color: c.color, fontSize: "14px" }} />
@@ -546,7 +567,7 @@ const ActivityAnalyticsLayer = () => {
                 <tbody>
                   {(!data.activityCounts || data.activityCounts.length === 0) ? (
                     <tr>
-                      <td colSpan={3 + ACTIVITY_TYPE_CONFIG.length + 1} className="text-center text-muted py-5">
+                      <td colSpan={3 + visibleTypeConfig.length + 1} className="text-center text-muted py-5">
                         No records for this range
                       </td>
                     </tr>
@@ -561,7 +582,7 @@ const ActivityAnalyticsLayer = () => {
 
                       return platforms.map((pRow, pIdx) => {
                         const ac = pRow.activityCount || {};
-                        const rowTotal = ACTIVITY_TYPE_CONFIG.reduce((s, c) => s + (ac[c.key] || 0), 0);
+                        const rowTotal = visibleTypeConfig.reduce((s, c) => s + (ac[c.key] || 0), 0);
                         if (platformFilter === "all" && rowTotal === 0) return null;
                         return (
                           <tr key={`${row.date}-${row.packageName}-${idx}-${pRow.platform}-${pIdx}`}>
@@ -572,7 +593,7 @@ const ActivityAnalyticsLayer = () => {
                                 {pRow.platform === "ios" ? "iOS" : "Android"}
                               </span>
                             </td>
-                            {ACTIVITY_TYPE_CONFIG.map((c) => (
+                            {visibleTypeConfig.map((c) => (
                               <td key={c.key} className="text-center">
                                 {(ac[c.key] || 0) > 0 ? <span className="badge rounded-pill" style={{ background: `${c.color}20`, color: c.color }}>{ac[c.key]}</span> : "—"}
                               </td>

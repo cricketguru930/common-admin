@@ -9,18 +9,15 @@ import { deleteMultipleActivities } from "@/services/activityApi";
 import toast from "react-hot-toast";
 import Swal from "sweetalert2";
 import { useApp } from "@/context/AppContext";
+import { ACTIVITY_TYPE_OPTIONS, getAllowedActivityTypesForApp } from "@/lib/activityTypes";
 
-const ACTIVITY_TYPES = [
+const ALL_ACTIVITY_TYPES = [
   { value: "", label: "All types", icon: "mdi:format-list-bulleted" },
-  { value: "userLogin", label: "User Login", icon: "mdi:login" },
-  { value: "userRegister", label: "User Registered", icon: "mdi:account-plus" },
-  { value: "imageCreated", label: "Image Created", icon: "mdi:image-plus" },
-  { value: "promptImageCreated", label: "Prompt Image Created", icon: "mdi:image-edit-outline" },
-  { value: "promptCreated", label: "Prompt Created", icon: "mdi:text-box-edit-outline" },
-  { value: "videoCreated", label: "Video Created", icon: "mdi:video-plus-outline" },
-  { value: "planPurchased", label: "Plan Purchased", icon: "mdi:cart-check" },
-  { value: "planRenewed", label: "Plan Renewed", icon: "mdi:refresh" },
-  { value: "earnCredit", label: "Earn credits", icon: "mdi:wallet-giftcard" },
+  ...ACTIVITY_TYPE_OPTIONS.map((o) => ({
+    value: o.key,
+    label: o.label,
+    icon: o.icon,
+  })),
 ];
 
 const DAY_FILTERS = [
@@ -32,7 +29,7 @@ const DAY_FILTERS = [
 ];
 
 const getTypeConfig = (type) =>
-  ACTIVITY_TYPES.find((t) => t.value === type) || {
+  ALL_ACTIVITY_TYPES.find((t) => t.value === type) || {
     value: type,
     label: type,
     icon: "mdi:circle-small",
@@ -49,6 +46,8 @@ const getTypeColor = (type) => {
     planPurchased: { bg: "rgba(245, 158, 11, 0.1)", icon: "#F59E0B" },
     planRenewed: { bg: "rgba(236, 72, 153, 0.1)", icon: "#EC4899" },
     earnCredit: { bg: "rgba(20, 184, 166, 0.12)", icon: "#14B8A6" },
+    levelComplete: { bg: "rgba(234, 179, 8, 0.14)", icon: "#CA8A04" },
+    reward: { bg: "rgba(244, 63, 94, 0.12)", icon: "#F43F5E" },
   };
   return map[type] || { bg: "rgba(107, 114, 128, 0.1)", icon: "#6B7280" };
 };
@@ -57,7 +56,7 @@ const getLocation = (a) =>
   a?.user?.deviceInfo?.location || a?.user?.deviceInfo?.city || null;
 
 const ActivityListLayer = () => {
-  const { appsReady } = useApp();
+  const { appsReady, selectedApp } = useApp();
   const [typeFilter, setTypeFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [dayFilter, setDayFilter] = useState("");
@@ -72,6 +71,18 @@ const ActivityListLayer = () => {
   const [showUniqueUsers, setShowUniqueUsers] = useState(false);
   const [selectedUserKey, setSelectedUserKey] = useState(null);
   const iconClickResetRef = useRef(null);
+
+  const activityTypeOptions = useMemo(() => {
+    const allowed = new Set(getAllowedActivityTypesForApp(selectedApp));
+    return ALL_ACTIVITY_TYPES.filter((t) => !t.value || allowed.has(t.value));
+  }, [selectedApp]);
+
+  useEffect(() => {
+    if (typeFilter && !activityTypeOptions.some((t) => t.value === typeFilter)) {
+      setTypeFilter("");
+      setCurrentPage(1);
+    }
+  }, [activityTypeOptions, typeFilter]);
 
   const createdByFromKey = useMemo(() => {
     if (!selectedUserKey || !String(selectedUserKey).startsWith("id:")) return "";
@@ -416,7 +427,7 @@ const ActivityListLayer = () => {
                 color: "#334155",
               }}
             >
-              {ACTIVITY_TYPES.map((t) => (
+              {activityTypeOptions.map((t) => (
                 <option key={t.value || "all"} value={t.value}>{t.label}</option>
               ))}
             </select>
@@ -821,8 +832,18 @@ const ActivityListLayer = () => {
                               style={{
                                 padding: "2px 8px",
                                 borderRadius: "6px",
-                                background: (a.status === "completed" || a.status === "success") ? "rgba(16, 185, 129, 0.12)" : "rgba(245, 158, 11, 0.12)",
-                                color: (a.status === "completed" || a.status === "success") ? "#059669" : "#b45309",
+                                background:
+                                  a.status === "completed" || a.status === "success"
+                                    ? "rgba(16, 185, 129, 0.12)"
+                                    : a.status === "replay"
+                                      ? "rgba(100, 116, 139, 0.12)"
+                                      : "rgba(245, 158, 11, 0.12)",
+                                color:
+                                  a.status === "completed" || a.status === "success"
+                                    ? "#059669"
+                                    : a.status === "replay"
+                                      ? "#475569"
+                                      : "#b45309",
                                 fontSize: "0.75rem",
                                 fontWeight: 500,
                               }}
@@ -832,7 +853,7 @@ const ActivityListLayer = () => {
                           )}
                         </div>
 
-                        {((detail && a.type !== "promptImageCreated") || a.type === "earnCredit" || a.type === "promptCreated") && (
+                        {((detail && a.type !== "promptImageCreated") || a.type === "earnCredit" || a.type === "promptCreated" || a.type === "levelComplete" || a.type === "reward") && (
                           <div
                             className="mt-3 px-3 py-2"
                             style={{
@@ -866,6 +887,19 @@ const ActivityListLayer = () => {
                             {a.type === "earnCredit" && (
                               <span>
                                 <strong>+{detail?.creditEarnedAmount ?? a.creditEarnedAmount ?? "—"}</strong> credits earned
+                              </span>
+                            )}
+                            {a.type === "levelComplete" && (
+                              <span>
+                                <strong>Level {detail?.levelNumber ?? a.levelNumber ?? "—"}</strong>
+                                {(a.status === "replay" || detail?.status === "replay")
+                                  ? " · replay (level not updated)"
+                                  : " completed"}
+                              </span>
+                            )}
+                            {a.type === "reward" && (
+                              <span>
+                                Reward type: <strong>{detail?.rewardType ?? a.rewardType ?? "—"}</strong>
                               </span>
                             )}
                           </div>

@@ -38,6 +38,8 @@ const LOG_TYPE = {
   planPurchased: { label: "Plan Purchased", icon: "mdi:cart-check", color: "#F59E0B" },
   planRenewed: { label: "Plan Renewed", icon: "mdi:refresh", color: "#EC4899" },
   earnCredit: { label: "Credits earned", icon: "mdi:wallet-giftcard", color: "#14B8A6" },
+  levelComplete: { label: "Level Complete", icon: "mdi:trophy-variant", color: "#CA8A04" },
+  reward: { label: "Reward", icon: "mdi:gift-outline", color: "#F43F5E" },
 };
 const getLogType = (t) => LOG_TYPE[t] || { label: t, icon: "mdi:circle-small", color: "#64748b" };
 
@@ -1032,6 +1034,19 @@ const UserDetailsLayer = ({ userId, returnTo = "/users-list" }) => {
                               {a.type === "earnCredit" && (
                                 <p className="mb-0 small text-muted">
                                   +{Number(a.typeDetail?.creditEarnedAmount ?? a.creditEarnedAmount ?? 0).toLocaleString()} credits
+                                </p>
+                              )}
+                              {a.type === "levelComplete" && (
+                                <p className="mb-0 small text-muted">
+                                  Level {a.typeDetail?.levelNumber ?? a.levelNumber ?? "—"}
+                                  {(a.status === "replay" || a.typeDetail?.status === "replay")
+                                    ? " · replay (level not updated)"
+                                    : " completed"}
+                                </p>
+                              )}
+                              {a.type === "reward" && (
+                                <p className="mb-0 small text-muted">
+                                  Reward type: {a.typeDetail?.rewardType ?? a.rewardType ?? "—"}
                                 </p>
                               )}
                             </div>

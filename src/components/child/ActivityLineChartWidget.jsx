@@ -7,23 +7,22 @@ import axiosInstance from "@/axiosInstance/axiosInstance";
 import moment from "moment";
 import { useApp } from "@/context/AppContext";
 import { getActivityCountForPlatform } from "@/lib/activityCounts";
+import {
+  ACTIVITY_TYPE_OPTIONS,
+  getAllowedActivityTypesForApp,
+  filterActivityTypeConfig,
+} from "@/lib/activityTypes";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
-const ACTIVITY_TYPE_CONFIG = [
-  { key: "userLogin", label: "Logins", icon: "mdi:login", color: "#3B82F6" },
-  { key: "userRegister", label: "Registrations", icon: "mdi:account-plus", color: "#10B981" },
-  { key: "imageCreated", label: "Images Created", icon: "mdi:image-plus", color: "#8B5CF6" },
-  { key: "promptImageCreated", label: "Prompt Images", icon: "mdi:image-edit-outline", color: "#7C3AED" },
-  { key: "promptCreated", label: "Prompts Created", icon: "mdi:text-box-edit-outline", color: "#6366F1" },
-  { key: "videoCreated", label: "Videos Created", icon: "mdi:video-plus-outline", color: "#0EA5E9" },
-  { key: "planPurchased", label: "Plans Purchased", icon: "mdi:cart-check", color: "#F59E0B" },
-  { key: "planRenewed", label: "Plans Renewed", icon: "mdi:refresh", color: "#EC4899" },
-  { key: "earnCredit", label: "Earn credits", icon: "mdi:wallet-giftcard", color: "#14B8A6" },
-];
+const ACTIVITY_TYPE_CONFIG = ACTIVITY_TYPE_OPTIONS.map((o) => ({
+  key: o.key,
+  label: o.label,
+  icon: o.icon,
+  color: o.color,
+}));
 const TOTAL_LINE_KEY = "total";
 const TOTAL_LINE_COLOR = "#6366f1";
-const ALL_LINE_KEYS = [TOTAL_LINE_KEY, ...ACTIVITY_TYPE_CONFIG.map((c) => c.key)];
 
 const LAST_N_DAYS_OPTIONS = [7, 14, 30];
 const PLATFORM_OPTIONS = [
@@ -42,6 +41,8 @@ const USER_ACTIVITY_DEFAULT_LINES = [
   "planPurchased",
   "planRenewed",
   "earnCredit",
+  "levelComplete",
+  "reward",
 ];
 
 /**
@@ -49,7 +50,7 @@ const USER_ACTIVITY_DEFAULT_LINES = [
  * `embedded` renders without outer `col-12` grid column (e.g. inside a Modal).
  */
 const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false }) => {
-  const { appsReady } = useApp();
+  const { appsReady, apps = [], selectedApp } = useApp();
   const [days, setDays] = useState(7);
   const [platformFilter, setPlatformFilter] = useState("all");
   const [data, setData] = useState({ activityCounts: [], total: 0 });
@@ -58,6 +59,32 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
     userId ? [...USER_ACTIVITY_DEFAULT_LINES] : [TOTAL_LINE_KEY]
   );
   const [chartHeight, setChartHeight] = useState(300);
+
+  const scopedApp = useMemo(() => {
+    if (packageName) {
+      return apps.find((a) => a.packageName === packageName) || selectedApp || null;
+    }
+    return selectedApp || null;
+  }, [apps, packageName, selectedApp]);
+
+  const visibleTypeConfig = useMemo(() => {
+    const allowed = getAllowedActivityTypesForApp(scopedApp);
+    return filterActivityTypeConfig(ACTIVITY_TYPE_CONFIG, allowed);
+  }, [scopedApp]);
+
+  const lineKeys = useMemo(
+    () => [TOTAL_LINE_KEY, ...visibleTypeConfig.map((c) => c.key)],
+    [visibleTypeConfig]
+  );
+
+  useEffect(() => {
+    setSelectedLines((prev) => {
+      const preferred = userId
+        ? USER_ACTIVITY_DEFAULT_LINES.filter((k) => lineKeys.includes(k))
+        : prev.filter((k) => lineKeys.includes(k));
+      return preferred.length ? preferred : [TOTAL_LINE_KEY];
+    });
+  }, [lineKeys, userId]);
 
   const fetchActivityCounts = useCallback(async () => {
     setLoading(true);
@@ -100,7 +127,7 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
     const list = data.activityCounts || [];
     const byDate = {};
     const emptyRow = () =>
-      ACTIVITY_TYPE_CONFIG.reduce((acc, c) => {
+      visibleTypeConfig.reduce((acc, c) => {
         acc[c.key] = 0;
         return acc;
       }, {});
@@ -108,22 +135,22 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
       const d = row.date;
       if (!byDate[d]) byDate[d] = emptyRow();
       const ac = getActivityCountForPlatform(row, userId ? "all" : platformFilter);
-      ACTIVITY_TYPE_CONFIG.forEach((c) => (byDate[d][c.key] += ac[c.key] || 0));
+      visibleTypeConfig.forEach((c) => (byDate[d][c.key] += ac[c.key] || 0));
     });
     const dates = Object.keys(byDate).sort();
-    const typeSeries = ACTIVITY_TYPE_CONFIG.map((c) => ({
+    const typeSeries = visibleTypeConfig.map((c) => ({
       key: c.key,
       name: c.label,
       data: dates.map((d) => byDate[d][c.key] || 0),
       color: c.color,
     }));
-    const totalData = dates.map((d) => ACTIVITY_TYPE_CONFIG.reduce((s, c) => s + (byDate[d][c.key] || 0), 0));
+    const totalData = dates.map((d) => visibleTypeConfig.reduce((s, c) => s + (byDate[d][c.key] || 0), 0));
     const allSeries = [
       { key: TOTAL_LINE_KEY, name: "Total", data: totalData, color: TOTAL_LINE_COLOR },
       ...typeSeries,
     ];
     return { categories: dates, allSeries };
-  }, [data.activityCounts, platformFilter, userId]);
+  }, [data.activityCounts, platformFilter, userId, visibleTypeConfig]);
 
   const visibleSeries = useMemo(
     () => (selectedLines.length ? chartByDate.allSeries.filter((s) => selectedLines.includes(s.key)) : []),
@@ -133,8 +160,8 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
   const toggleLine = (key) => {
     setSelectedLines((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
   };
-  const selectAllLines = () => setSelectedLines([...ALL_LINE_KEYS]);
-  const isAllSelected = ALL_LINE_KEYS.length === selectedLines.length;
+  const selectAllLines = () => setSelectedLines([...lineKeys]);
+  const isAllSelected = lineKeys.length === selectedLines.length;
 
   const lineChartOptions = useMemo(
     () => ({
@@ -341,7 +368,7 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
           <div className="d-flex flex-wrap align-items-center gap-1 mb-3">
             <button type="button" className={`btn btn-sm rounded-pill ${isAllSelected ? "btn-primary" : "btn-outline-secondary"}`} onClick={selectAllLines}>All</button>
             {chartByDate.allSeries.map((s) => {
-              const icon = s.key === TOTAL_LINE_KEY ? "mdi:chart-line" : ACTIVITY_TYPE_CONFIG.find((c) => c.key === s.key)?.icon;
+              const icon = s.key === TOTAL_LINE_KEY ? "mdi:chart-line" : visibleTypeConfig.find((c) => c.key === s.key)?.icon;
               return (
                 <button
                   key={s.key}

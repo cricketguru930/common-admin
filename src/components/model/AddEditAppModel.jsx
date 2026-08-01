@@ -7,6 +7,7 @@ import { Icon } from "@iconify/react/dist/iconify.js";
 import toast from "react-hot-toast";
 import { getImageUrl, appIconImgProps } from "@/lib/imageUtils";
 import { listWavespeedApiKeys } from "@/services/wavespeedKeysApi";
+import { ACTIVITY_TYPE_OPTIONS, ALL_ACTIVITY_TYPE_KEYS } from "@/lib/activityTypes";
 
 /** Legacy pools may store comma-separated ids — only the first is used (single key per type). */
 function firstPoolId(str) {
@@ -87,6 +88,7 @@ const AddEditAppModel = ({
     allowDuplicateRecord: false,
     instagramCookie: "",
     redeemCode: "",
+    allowedActivityTypes: [...ALL_ACTIVITY_TYPE_KEYS],
     sightengineIsEnabled: false,
     sightengineSkipAfter: "",
     sightengineApiUser: "",
@@ -111,6 +113,7 @@ const AddEditAppModel = ({
   const [sightengineSectionOpen, setSightengineSectionOpen] = useState(false);
   const [imageCreationSectionOpen, setImageCreationSectionOpen] = useState(false);
   const [mediaGenerationSectionOpen, setMediaGenerationSectionOpen] = useState(false);
+  const [allowedActivityTypesSectionOpen, setAllowedActivityTypesSectionOpen] = useState(false);
 
   /** First narrow the vault to keys scoped to this app's packageName (+ universal keys),
    *  then apply the per-selector email search on top. Doing it in this order means the
@@ -154,6 +157,24 @@ const AddEditAppModel = ({
     }));
   };
 
+  const toggleAllowedActivityType = (key) => {
+    setData((prev) => {
+      const current = Array.isArray(prev.allowedActivityTypes) ? prev.allowedActivityTypes : [];
+      const next = current.includes(key)
+        ? current.filter((k) => k !== key)
+        : [...current, key];
+      return { ...prev, allowedActivityTypes: next };
+    });
+  };
+
+  const selectAllAllowedActivityTypes = () => {
+    setData((prev) => ({ ...prev, allowedActivityTypes: [...ALL_ACTIVITY_TYPE_KEYS] }));
+  };
+
+  const clearAllowedActivityTypes = () => {
+    setData((prev) => ({ ...prev, allowedActivityTypes: [] }));
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validateForm()) return;
@@ -174,6 +195,9 @@ const AddEditAppModel = ({
         allowDuplicateRecord: Boolean(data.allowDuplicateRecord),
         instagramCookie: (data.instagramCookie || "").trim() || null,
         redeemCode: (data.redeemCode || "").trim() || null,
+        allowedActivityTypes: Array.isArray(data.allowedActivityTypes)
+          ? data.allowedActivityTypes.filter((k) => ALL_ACTIVITY_TYPE_KEYS.includes(k))
+          : [],
         wavespeedKeyPools: {
           imageFaceSwap: (poolImageId || "").trim() || null,
           videoFace: (poolVideoId || "").trim() || null,
@@ -229,6 +253,7 @@ const AddEditAppModel = ({
       allowDuplicateRecord: false,
       instagramCookie: "",
       redeemCode: "",
+      allowedActivityTypes: [...ALL_ACTIVITY_TYPE_KEYS],
       sightengineIsEnabled: false,
       sightengineSkipAfter: "",
       sightengineApiUser: "",
@@ -249,6 +274,7 @@ const AddEditAppModel = ({
     setSightengineSectionOpen(false);
     setImageCreationSectionOpen(false);
     setMediaGenerationSectionOpen(false);
+    setAllowedActivityTypesSectionOpen(false);
     setErrors({});
   };
 
@@ -289,6 +315,9 @@ const AddEditAppModel = ({
           allowDuplicateRecord: Boolean(rowData.allowDuplicateRecord),
           instagramCookie: rowData.instagramCookie ?? "",
           redeemCode: rowData.redeemCode ?? "",
+          allowedActivityTypes: Array.isArray(rowData.allowedActivityTypes) && rowData.allowedActivityTypes.length
+            ? rowData.allowedActivityTypes.filter((k) => ALL_ACTIVITY_TYPE_KEYS.includes(k))
+            : [...ALL_ACTIVITY_TYPE_KEYS],
           sightengineIsEnabled: Boolean(se.isEnabled),
           sightengineSkipAfter: se.skipAfter != null && se.skipAfter !== "" ? String(se.skipAfter) : "",
           sightengineApiUser: se.apiUser ?? "",
@@ -321,6 +350,7 @@ const AddEditAppModel = ({
           allowDuplicateRecord: false,
           instagramCookie: "",
           redeemCode: "",
+          allowedActivityTypes: [...ALL_ACTIVITY_TYPE_KEYS],
           sightengineIsEnabled: false,
           sightengineSkipAfter: "",
           sightengineApiUser: "",
@@ -484,6 +514,91 @@ const AddEditAppModel = ({
               <code className="small">addCreditPoints</code>, it must match this value for the app&apos;s package name.
               Leave empty to skip redeem validation.
             </p>
+          </div>
+          <div
+            className="mb-16 p-16 radius-12 border add-edit-app-section-card"
+            style={{ background: "rgba(202, 138, 4, 0.05)" }}
+          >
+            <button
+              type="button"
+              className="w-100 border-0 bg-transparent text-start p-0 d-flex align-items-center justify-content-between gap-8"
+              onClick={() => setAllowedActivityTypesSectionOpen((v) => !v)}
+              aria-expanded={allowedActivityTypesSectionOpen}
+              id="app-modal-allowed-activity-types-toggle"
+            >
+              <span className="d-inline-flex align-items-center gap-2 min-w-0">
+                <span
+                  className="rounded-3 d-flex align-items-center justify-content-center flex-shrink-0"
+                  style={{
+                    width: 40,
+                    height: 40,
+                    background: "linear-gradient(135deg, rgba(202,138,4,0.14), rgba(234,179,8,0.1))",
+                  }}
+                  aria-hidden
+                >
+                  <Icon icon="mdi:history" className="text-xl" style={{ color: "#CA8A04" }} />
+                </span>
+                <span className="fw-bold text-primary-light">Allowed activity types</span>
+              </span>
+              <Icon
+                icon={allowedActivityTypesSectionOpen ? "mdi:chevron-up" : "mdi:chevron-down"}
+                className="text-secondary-light flex-shrink-0 text-xl"
+                aria-hidden
+              />
+            </button>
+            <Collapse in={allowedActivityTypesSectionOpen}>
+              <div id="app-modal-allowed-activity-types-body" className="mt-12">
+                <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-8">
+                  <p className="text-muted small mb-0">
+                    Choose which activities this app can show in the admin activity graph. Leave empty to allow all types.
+                  </p>
+                  <div className="d-flex align-items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      onClick={selectAllAllowedActivityTypes}
+                    >
+                      Select all
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-secondary"
+                      onClick={clearAllowedActivityTypes}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+                <div className="row g-2">
+                  {ACTIVITY_TYPE_OPTIONS.map((opt) => {
+                    const checked = (data.allowedActivityTypes || []).includes(opt.key);
+                    return (
+                      <div className="col-12 col-sm-6" key={opt.key}>
+                        <label
+                          className="d-flex align-items-center gap-2 px-12 py-8 radius-8 border w-100"
+                          style={{
+                            cursor: "pointer",
+                            background: checked ? "rgba(59, 130, 246, 0.06)" : "#fff",
+                            borderColor: checked ? "rgba(59, 130, 246, 0.35)" : "#e2e8f0",
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            className="form-check-input m-0"
+                            checked={checked}
+                            onChange={() => toggleAllowedActivityType(opt.key)}
+                          />
+                          <Icon icon={opt.icon} style={{ color: opt.color, fontSize: 18 }} />
+                          <span className="small fw-medium" style={{ color: "#334155" }}>
+                            {opt.label}
+                          </span>
+                        </label>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </Collapse>
           </div>
           <div className="mb-16">
             <label className="form-label fw-semibold text-primary-light text-sm mb-8">
