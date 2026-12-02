@@ -9,16 +9,7 @@ import { deleteMultipleActivities } from "@/services/activityApi";
 import toast from "react-hot-toast";
 import Swal from "sweetalert2";
 import { useApp } from "@/context/AppContext";
-import { ACTIVITY_TYPE_OPTIONS, getAllowedActivityTypesForApp } from "@/lib/activityTypes";
-
-const ALL_ACTIVITY_TYPES = [
-  { value: "", label: "All types", icon: "mdi:format-list-bulleted" },
-  ...ACTIVITY_TYPE_OPTIONS.map((o) => ({
-    value: o.key,
-    label: o.label,
-    icon: o.icon,
-  })),
-];
+import { activityTypeMeta, buildVisibleActivityTypeConfig } from "@/lib/activityTypes";
 
 const DAY_FILTERS = [
   { value: "", label: "All time" },
@@ -28,12 +19,10 @@ const DAY_FILTERS = [
   { value: "last30", label: "Last 30 days" },
 ];
 
-const getTypeConfig = (type) =>
-  ALL_ACTIVITY_TYPES.find((t) => t.value === type) || {
-    value: type,
-    label: type,
-    icon: "mdi:circle-small",
-  };
+const getTypeConfig = (type) => {
+  const meta = activityTypeMeta(type);
+  return { value: meta.key, label: meta.label, icon: meta.icon };
+};
 
 const getTypeColor = (type) => {
   const map = {
@@ -72,18 +61,6 @@ const ActivityListLayer = () => {
   const [selectedUserKey, setSelectedUserKey] = useState(null);
   const iconClickResetRef = useRef(null);
 
-  const activityTypeOptions = useMemo(() => {
-    const allowed = new Set(getAllowedActivityTypesForApp(selectedApp));
-    return ALL_ACTIVITY_TYPES.filter((t) => !t.value || allowed.has(t.value));
-  }, [selectedApp]);
-
-  useEffect(() => {
-    if (typeFilter && !activityTypeOptions.some((t) => t.value === typeFilter)) {
-      setTypeFilter("");
-      setCurrentPage(1);
-    }
-  }, [activityTypeOptions, typeFilter]);
-
   const createdByFromKey = useMemo(() => {
     if (!selectedUserKey || !String(selectedUserKey).startsWith("id:")) return "";
     return String(selectedUserKey).slice(3);
@@ -100,6 +77,22 @@ const ActivityListLayer = () => {
     dayFilter,
     createdBy: listMode === "list" ? createdByFromKey : "",
   });
+
+  const activityTypeOptions = useMemo(() => {
+    const seenOnPage = (data?.activities || []).map((row) => row?.type);
+    const config = buildVisibleActivityTypeConfig(selectedApp, seenOnPage);
+    return [
+      { value: "", label: "All types", icon: "mdi:format-list-bulleted" },
+      ...config.map((item) => ({ value: item.key, label: item.label, icon: item.icon })),
+    ];
+  }, [selectedApp, data?.activities]);
+
+  useEffect(() => {
+    if (typeFilter && !activityTypeOptions.some((t) => t.value === typeFilter)) {
+      setTypeFilter("");
+      setCurrentPage(1);
+    }
+  }, [activityTypeOptions, typeFilter]);
 
   const handleRefresh = async () => {
     setRefreshing(true);

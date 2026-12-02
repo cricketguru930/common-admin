@@ -7,20 +7,10 @@ import axiosInstance from "@/axiosInstance/axiosInstance";
 import moment from "moment";
 import { useApp } from "@/context/AppContext";
 import { getActivityCountForPlatform } from "@/lib/activityCounts";
-import {
-  ACTIVITY_TYPE_OPTIONS,
-  getAllowedActivityTypesForApp,
-  filterActivityTypeConfig,
-} from "@/lib/activityTypes";
+import { buildVisibleActivityTypeConfig, collectActivityCountKeys } from "@/lib/activityTypes";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
-const ACTIVITY_TYPE_CONFIG = ACTIVITY_TYPE_OPTIONS.map((o) => ({
-  key: o.key,
-  label: o.label,
-  icon: o.icon,
-  color: o.color,
-}));
 const TOTAL_LINE_KEY = "total";
 const TOTAL_LINE_COLOR = "#6366f1";
 
@@ -53,7 +43,7 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
   const { appsReady, apps = [], selectedApp } = useApp();
   const [days, setDays] = useState(7);
   const [platformFilter, setPlatformFilter] = useState("all");
-  const [data, setData] = useState({ activityCounts: [], total: 0 });
+  const [data, setData] = useState({ activityCounts: [], activityTypes: [], total: 0 });
   const [loading, setLoading] = useState(true);
   const [selectedLines, setSelectedLines] = useState(() =>
     userId ? [...USER_ACTIVITY_DEFAULT_LINES] : [TOTAL_LINE_KEY]
@@ -68,23 +58,28 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
   }, [apps, packageName, selectedApp]);
 
   const visibleTypeConfig = useMemo(() => {
-    const allowed = getAllowedActivityTypesForApp(scopedApp);
-    return filterActivityTypeConfig(ACTIVITY_TYPE_CONFIG, allowed);
-  }, [scopedApp]);
+    return buildVisibleActivityTypeConfig(scopedApp, [
+      ...(data.activityTypes || []),
+      ...collectActivityCountKeys(data.activityCounts),
+    ]);
+  }, [scopedApp, data.activityTypes, data.activityCounts]);
 
   const lineKeys = useMemo(
     () => [TOTAL_LINE_KEY, ...visibleTypeConfig.map((c) => c.key)],
     [visibleTypeConfig]
   );
+  const lineKeySignature = lineKeys.join("\0");
 
   useEffect(() => {
     setSelectedLines((prev) => {
       const preferred = userId
         ? USER_ACTIVITY_DEFAULT_LINES.filter((k) => lineKeys.includes(k))
         : prev.filter((k) => lineKeys.includes(k));
-      return preferred.length ? preferred : [TOTAL_LINE_KEY];
+      const next = preferred.length ? preferred : [TOTAL_LINE_KEY];
+      if (next.length === prev.length && next.every((key, index) => key === prev[index])) return prev;
+      return next;
     });
-  }, [lineKeys, userId]);
+  }, [lineKeySignature, userId, lineKeys]);
 
   const fetchActivityCounts = useCallback(async () => {
     setLoading(true);
@@ -100,10 +95,11 @@ const ActivityLineChartWidget = ({ packageName, userId = null, embedded = false 
       const payload = res?.data?.data;
       setData({
         activityCounts: payload?.activityCounts ?? [],
+        activityTypes: payload?.activityTypes ?? [],
         total: payload?.total ?? 0,
       });
     } catch {
-      setData({ activityCounts: [], total: 0 });
+      setData({ activityCounts: [], activityTypes: [], total: 0 });
     } finally {
       setLoading(false);
     }

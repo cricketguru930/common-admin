@@ -8,20 +8,10 @@ import useAppList from "@/hook/useAppList";
 import { useApp } from "@/context/AppContext";
 import moment from "moment";
 import { getActivityCountForPlatform, sumActivityCount } from "@/lib/activityCounts";
-import {
-  ACTIVITY_TYPE_OPTIONS,
-  getAllowedActivityTypesForApp,
-  filterActivityTypeConfig,
-} from "@/lib/activityTypes";
+import { buildVisibleActivityTypeConfig, collectActivityCountKeys } from "@/lib/activityTypes";
 
 const ReactApexChart = dynamic(() => import("react-apexcharts"), { ssr: false });
 
-const ACTIVITY_TYPE_CONFIG = ACTIVITY_TYPE_OPTIONS.map((o) => ({
-  key: o.key,
-  label: o.label,
-  icon: o.icon,
-  color: o.color,
-}));
 const TOTAL_LINE_KEY = "total";
 const TOTAL_LINE_COLOR = "#6366f1";
 
@@ -44,7 +34,7 @@ const ActivityAnalyticsLayer = () => {
   const [lastNDays, setLastNDays] = useState(30); // 0 = custom range
   const [packageName, setPackageName] = useState(selectedApp?.packageName || "");
   const [platformFilter, setPlatformFilter] = useState("all");
-  const [data, setData] = useState({ activityCounts: [], total: 0 });
+  const [data, setData] = useState({ activityCounts: [], activityTypes: [], total: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedLines, setSelectedLines] = useState([TOTAL_LINE_KEY]);
@@ -71,11 +61,12 @@ const ActivityAnalyticsLayer = () => {
       const payload = res?.data?.data;
       setData({
         activityCounts: payload?.activityCounts ?? [],
+        activityTypes: payload?.activityTypes ?? [],
         total: payload?.total ?? 0,
       });
     } catch (err) {
       setError(err?.response?.data?.message || "Failed to load activity counts");
-      setData({ activityCounts: [], total: 0 });
+      setData({ activityCounts: [], activityTypes: [], total: 0 });
     } finally {
       setLoading(false);
     }
@@ -104,23 +95,28 @@ const ActivityAnalyticsLayer = () => {
   }, [allApps, packageName, selectedApp]);
 
   const visibleTypeConfig = useMemo(() => {
-    const allowed = getAllowedActivityTypesForApp(scopedApp);
-    return filterActivityTypeConfig(ACTIVITY_TYPE_CONFIG, allowed);
-  }, [scopedApp]);
+    return buildVisibleActivityTypeConfig(scopedApp, [
+      ...(data.activityTypes || []),
+      ...collectActivityCountKeys(data.activityCounts),
+    ]);
+  }, [scopedApp, data.activityTypes, data.activityCounts]);
 
   const lineKeys = useMemo(
     () => [TOTAL_LINE_KEY, ...visibleTypeConfig.map((c) => c.key)],
     [visibleTypeConfig]
   );
+  const lineKeySignature = lineKeys.join("\0");
 
   const activityKeys = useMemo(() => visibleTypeConfig.map((c) => c.key), [visibleTypeConfig]);
 
   useEffect(() => {
     setSelectedLines((prev) => {
       const next = prev.filter((k) => lineKeys.includes(k));
-      return next.length ? next : [TOTAL_LINE_KEY];
+      const resolved = next.length ? next : [TOTAL_LINE_KEY];
+      if (resolved.length === prev.length && resolved.every((key, index) => key === prev[index])) return prev;
+      return resolved;
     });
-  }, [lineKeys]);
+  }, [lineKeySignature, lineKeys]);
 
   const totalsByType = useMemo(() => {
     const t = visibleTypeConfig.reduce((acc, c) => {
